@@ -40,7 +40,8 @@ El endpoint de salud solo verifica que la aplicación responde.
 
 ## Base de datos y configuración
 
-SQLAlchemy 2 con migraciones de Alembic. Por defecto usa SQLite en
+SQLAlchemy 2 con migraciones de Alembic. Soporta PostgreSQL con Psycopg 3
+para despliegue y SQLite para desarrollo. Sin configuración usa SQLite en
 `la_elotiza.db` en la raíz del repositorio (ignorada por Git).
 
 ```bash
@@ -52,6 +53,7 @@ uv run alembic check                                     # modelos == migracione
 | Variable | Por defecto | Uso |
 | --- | --- | --- |
 | `LA_ELOTIZA_DATABASE_URL` | `sqlite:///./la_elotiza.db` | Base de datos (SQLAlchemy) |
+| `DATABASE_URL` | vacío | Alternativa del hosting, si no se define `LA_ELOTIZA_DATABASE_URL` |
 | `LA_ELOTIZA_ZONA_HORARIA` | `America/Mexico_City` | Fechas de ticket, comanda y corte |
 | `LA_ELOTIZA_CORS_ORIGINS` | `http://localhost:3000` | Orígenes del frontend, separados por coma |
 | `LA_ELOTIZA_ADMIN_NOMBRE` / `LA_ELOTIZA_ADMIN_PIN` | `Encargado` / `1234` | Encargado inicial |
@@ -62,6 +64,84 @@ uv run alembic check                                     # modelos == migracione
 Los importes se guardan como centavos enteros (`tipos.Dinero`) y las fechas
 en UTC (`tipos.FechaUTC`). Los servicios lanzan errores de `errores.py` y
 `main.py` los convierte en respuestas `{"detail", "errores"}`.
+
+### PostgreSQL local
+
+Con Docker en ejecución:
+
+```bash
+docker compose up -d --wait
+export LA_ELOTIZA_DATABASE_URL='postgresql://elotiza:elotiza_local@localhost:5432/la_elotiza'
+uv sync --locked
+uv run --locked alembic upgrade head
+uv run --locked cargar-menu
+uv run --locked app --reload
+```
+
+El volumen `postgres_data` conserva la base al detener el contenedor con
+`docker compose stop`. El usuario y contraseña de `compose.yaml` son solo
+para desarrollo local. `.env.example` muestra las variables; la aplicación
+no carga archivos `.env` automáticamente: expórtalas en el shell o
+configúralas en tu hosting.
+
+Se aceptan URLs `postgres://`, `postgresql://` y `postgresql+psycopg://`.
+La API, Alembic y el comando de semilla usan el mismo driver y configuración.
+PostgreSQL comprueba las conexiones antes de reutilizarlas y mantiene hasta
+10 conexiones por proceso (5 en el pool y 5 adicionales).
+
+### Supabase y Neon
+
+Ambos pueden alojar PostgreSQL; el backend FastAPI se despliega por separado.
+No se necesita el SDK de Supabase: SQLAlchemy se conecta directamente a la base.
+
+Para Supabase, crea un proyecto y copia la URL en **Connect**. Para un backend
+persistente, usa **Direct connection** si el hosting tiene IPv6, o **Session
+pooler** (puerto 5432) si usa IPv4. Copia exactamente el host y usuario que
+muestra el panel; el pooler usa un usuario como `postgres.PROJECT_REF`.
+Esta configuración está pensada para conexión directa o modo sesión;
+el pooler en modo transacción requiere otra configuración del driver.
+
+```bash
+export LA_ELOTIZA_DATABASE_URL='postgresql://USUARIO:CONTRASENA@HOST:5432/postgres?sslmode=require'
+uv run --locked alembic upgrade head
+uv run --locked cargar-menu
+```
+
+Sustituye los marcadores por los valores del proyecto. Codifica los caracteres
+especiales de la contraseña para una URL (`@` como `%40`, por ejemplo).
+Para Neon, copia su connection string con SSL y úsala en la misma variable.
+Las migraciones se ejecutan una vez por despliegue, antes de arrancar la API:
+
+```bash
+uv run --locked app --host 0.0.0.0 --port "$PORT"
+```
+
+`PORT` debe ser el puerto indicado por tu hosting. Configura también
+`LA_ELOTIZA_CORS_ORIGINS`, `LA_ELOTIZA_ADMIN_NOMBRE` y un
+`LA_ELOTIZA_ADMIN_PIN` propio antes del primer arranque.
+La URL de la base es un secreto del backend. En Supabase, desactiva la
+**Data API** si solo accedes mediante FastAPI: las migraciones de este
+proyecto no configuran políticas RLS para acceso desde el navegador.
+
+Cambiar la URL no transfiere los datos de SQLite: la base PostgreSQL comienza
+vacía y `cargar-menu` carga el catálogo inicial. Si necesitas conservar ventas
+o usuarios existentes, prepara una transferencia de datos antes de cambiar
+el backend en producción.
+
+Referencias: [conexiones de Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres),
+[planes de Supabase](https://supabase.com/pricing) y [planes de Neon](https://neon.com/pricing).
+
+### Pruebas con PostgreSQL
+
+```bash
+uv run --locked pytest --postgres-url='postgresql://elotiza:elotiza_local@localhost:5432/la_elotiza'
+```
+
+Cada prueba que usa la aplicación crea un esquema temporal, aplica todas las
+migraciones y elimina ese esquema al terminar. El usuario de pruebas necesita
+permiso para crear esquemas; usa una base local o dedicada a pruebas con
+conexión directa o de sesión. Las pruebas unitarias de tipos conservan SQLite
+en memoria. Sin `--postgres-url`, toda la suite usa SQLite en memoria.
 
 ## Sesión y equipo
 
