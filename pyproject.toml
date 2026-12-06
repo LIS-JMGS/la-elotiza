@@ -36,4 +36,4 @@ extend-exclude = ["migrations/versions"]
 select = ["E", "F", "I"]
 
 [tool.vercel]
-entrypoint = 'la_elotiza_api.main:app'
+entrypoint = "main:app"
