@@ -1,12 +1,6 @@
-# Dependencies and generated output (all applications)
-node_modules/
-.pnpm-store/
-.next/
+# Python build output
 dist/
 build/
-out/
-coverage/
-*.tsbuildinfo
 
 # Local configuration and secrets
 .env
@@ -27,7 +21,6 @@ __pycache__/
 # Local tooling
 .DS_Store
 *.log
-.vercel/
 
 # Base de datos local de la API (SQLite)
 *.db
