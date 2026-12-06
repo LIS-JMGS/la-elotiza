@@ -1,6 +1,6 @@
 # Plan de la API por sprints
 
-Cada sprint termina con pruebas en verde (`pnpm run check:api`) y su propia
+Cada sprint termina con pruebas en verde (`uv run --locked pytest`) y su propia
 migración de Alembic, si toca tablas. Los números RF son los de
 `REQUISITOS.md` del diseño.
 
@@ -30,7 +30,7 @@ negocio todavía.
 - [x] `main.py`: `create_app(settings)`, CORS para el front y manejador de errores.
 - [x] Alembic configurado con la misma URL y modelos que la API.
 - [x] Pruebas: `conftest.py` con SQLite en memoria, salud, tipos y errores.
-- [x] Scripts: `pnpm run migrate:api`; `dev:api` migra antes de arrancar.
+- [x] Aplicar las migraciones con `uv run --locked alembic upgrade head` antes de arrancar.
 
 ## Sprint 2 · Usuarios, login con PIN y equipo
 
@@ -59,8 +59,8 @@ negocio todavía.
       `PUT /menu/modificadores/{id}/disponible` (cualquier usuario).
 - [x] Administración `/catalogo/*` solo para encargado; nada se borra, se
       desactiva.
-- [x] `semilla.py`: menú del prototipo (`uv run cargar-menu`, `pnpm run seed:api`);
-      solo carga si el catálogo está vacío.
+- [x] `uv run cargar-menu` carga el menú del prototipo desde `semilla.py`
+      solo si el catálogo está vacío.
 - [x] 21 pruebas en `test_catalogo.py`.
 
 ## Sprint 4 · Turno, órdenes y comanda
