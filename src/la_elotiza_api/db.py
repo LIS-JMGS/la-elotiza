@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 from fastapi import Request
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -13,17 +13,30 @@ class Base(DeclarativeBase):
     """Base de todos los modelos."""
 
 
-def make_engine(url: str) -> Engine:
+def normalizar_url(url: str | URL) -> URL:
+    """Usa Psycopg 3 también con las URLs que entregan los proveedores."""
+    parsed = make_url(url)
+    if parsed.drivername in ("postgres", "postgresql"):
+        parsed = parsed.set(drivername="postgresql+psycopg")
+    return parsed
+
+
+def make_engine(url: str | URL) -> Engine:
+    parsed = normalizar_url(url)
+    sqlite = parsed.get_backend_name() == "sqlite"
     kwargs: dict = {}
-    if url.startswith("sqlite"):
+    if sqlite:
         # FastAPI atiende peticiones en varios hilos.
         kwargs["connect_args"] = {"check_same_thread": False}
-        if url in ("sqlite://", "sqlite:///:memory:"):
+        if parsed.database in (None, "", ":memory:"):
             # En memoria: todas las conexiones deben ver la misma base.
             kwargs["poolclass"] = StaticPool
-    engine = create_engine(url, **kwargs)
+    elif parsed.get_backend_name() == "postgresql":
+        # Recupera conexiones cerradas por el proveedor y limita el pool por proceso.
+        kwargs.update(pool_pre_ping=True, pool_size=5, max_overflow=5)
+    engine = create_engine(parsed, **kwargs)
 
-    if url.startswith("sqlite"):
+    if sqlite:
 
         @event.listens_for(engine, "connect")
         def _activar_llaves_foraneas(dbapi_conn, _record) -> None:

@@ -32,7 +32,11 @@ class Settings:
         d = cls()
         origins = os.getenv("LA_ELOTIZA_CORS_ORIGINS")
         return cls(
-            database_url=os.getenv("LA_ELOTIZA_DATABASE_URL", d.database_url),
+            database_url=(
+                os.getenv("LA_ELOTIZA_DATABASE_URL")
+                or os.getenv("DATABASE_URL")
+                or d.database_url
+            ),
             zona_horaria=os.getenv("LA_ELOTIZA_ZONA_HORARIA", d.zona_horaria),
             cors_origins=(
                 tuple(o.strip() for o in origins.split(",") if o.strip())

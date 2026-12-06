@@ -1,34 +1,77 @@
 from collections.abc import Callable, Iterator
+from uuid import uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from la_elotiza_api.config import Settings
-from la_elotiza_api.db import Base
+from la_elotiza_api.db import Base, make_engine, normalizar_url
 from la_elotiza_api.main import create_app
 from la_elotiza_api.semilla import cargar_menu_inicial
 
 ADMIN = {"nombre": "Rafa", "pin": "1234"}
 
 
-@pytest.fixture
-def settings() -> Settings:
-    """Cada prueba usa su propia base SQLite en memoria."""
-    return Settings(
-        database_url="sqlite://",
-        admin_nombre=ADMIN["nombre"],
-        admin_pin=ADMIN["pin"],
+def pytest_addoption(parser):
+    parser.addoption(
+        "--postgres-url",
+        help="PostgreSQL de pruebas; cada prueba crea y elimina su propio esquema.",
     )
 
 
 @pytest.fixture
-def app(settings: Settings) -> FastAPI:
+def settings(request) -> Iterator[Settings]:
+    """SQLite en memoria o un esquema PostgreSQL aislado por prueba."""
+    postgres_url = request.config.getoption("--postgres-url")
+    if not postgres_url:
+        yield Settings(
+            database_url="sqlite://",
+            admin_nombre=ADMIN["nombre"],
+            admin_pin=ADMIN["pin"],
+        )
+        return
+
+    url = normalizar_url(postgres_url)
+    if url.get_backend_name() != "postgresql":
+        raise ValueError("--postgres-url requiere una URL de PostgreSQL")
+    schema = f"test_{uuid4().hex}"
+    engine = make_engine(postgres_url)
+    with engine.begin() as conn:
+        conn.execute(CreateSchema(schema))
+    try:
+        options = url.query.get("options", "")
+        test_url = url.update_query_dict(
+            {"options": f"{options} -csearch_path={schema}".strip()}
+        ).render_as_string(hide_password=False)
+        config = Config("alembic.ini")
+        config.set_main_option("sqlalchemy.url", test_url.replace("%", "%%"))
+        command.upgrade(config, "head")
+        yield Settings(
+            database_url=test_url,
+            admin_nombre=ADMIN["nombre"],
+            admin_pin=ADMIN["pin"],
+        )
+    finally:
+        with engine.begin() as conn:
+            conn.execute(DropSchema(schema, cascade=True))
+        engine.dispose()
+
+
+@pytest.fixture
+def app(settings: Settings) -> Iterator[FastAPI]:
     app = create_app(settings)
-    Base.metadata.create_all(app.state.engine)
+    if app.state.engine.dialect.name == "sqlite":
+        Base.metadata.create_all(app.state.engine)
     with app.state.sessionmaker() as db:
         cargar_menu_inicial(db)
-    return app
+    try:
+        yield app
+    finally:
+        app.state.engine.dispose()
 
 
 @pytest.fixture
